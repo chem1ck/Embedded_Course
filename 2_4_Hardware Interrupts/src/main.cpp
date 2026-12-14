@@ -1,53 +1,71 @@
 #include <Arduino.h>
 
 constexpr uint8_t BUTTON_PIN = 4;
-constexpr uint32_t DEBOUNCE_DELAY_MS = 50;
+constexpr uint32_t POLL_INTERVAL_MS = 10;   
+constexpr uint32_t DEBOUNCE_TIME_MS = 50;   
 
-volatile bool buttonEvent = false;
-
-void IRAM_ATTR handleButtonInterrupt(){
-  buttonEvent = true;
-}
+enum class ButtonState {
+    RELEASED,         
+    DEBOUNCE_PRESS,   
+    PRESSED,          
+    DEBOUNCE_RELEASE  
+};
 
 void setup() {
-  Serial.begin(115200); 
-  
-  pinMode(BUTTON_PIN, INPUT_PULLUP);
-  attachInterrupt(digitalPinToInterrupt(BUTTON_PIN), handleButtonInterrupt, FALLING);
+    Serial.begin(115200);
+    Serial.println("Board started (Polling FSM)!");
+
+    pinMode(BUTTON_PIN, INPUT_PULLUP);
 }
 
 void loop() {
-  static uint32_t pressCount = 0;
-  static uint32_t triggerTime = 0;
-  static bool isWaitingDebounce = false;
-  static bool isButtonPressed = false;
+    static uint32_t lastPollTime = 0;
+    static uint32_t stateEnterTime = 0;
+    static uint32_t pressCount = 0;
+    static ButtonState state = ButtonState::RELEASED;
 
-  if (buttonEvent) {
-        buttonEvent = false;
+    uint32_t currentTime = millis();
 
-        if (!isWaitingDebounce && !isButtonPressed) {
-            isWaitingDebounce = true;
-            triggerTime = millis();
-        }
+    if (currentTime - lastPollTime < POLL_INTERVAL_MS) {
+        return;
     }
+    lastPollTime = currentTime;
 
-    if (isWaitingDebounce && (millis() - triggerTime >= DEBOUNCE_DELAY_MS)) {
-        isWaitingDebounce = false;
+    bool isPinLow = (digitalRead(BUTTON_PIN) == LOW);
 
-        if (digitalRead(BUTTON_PIN) == LOW) {
-            if (!isButtonPressed) {
-                isButtonPressed = true;
+    switch (state) {
+        case ButtonState::RELEASED:
+            if (isPinLow) {
+                state = ButtonState::DEBOUNCE_PRESS;
+                stateEnterTime = currentTime;
+            }
+            break;
+
+        case ButtonState::DEBOUNCE_PRESS:
+            if (!isPinLow) {
+                state = ButtonState::RELEASED;
+            } else if (currentTime - stateEnterTime >= DEBOUNCE_TIME_MS) {
+                state = ButtonState::PRESSED;
                 pressCount++;
 
-                Serial.print("Valid press: ");
+                Serial.print("Confirmed press: ");
                 Serial.println(pressCount);
             }
-        } else {
-            isButtonPressed = false;
-        }
-    }
+            break;
 
-    if (!isWaitingDebounce && isButtonPressed && (digitalRead(BUTTON_PIN) == HIGH)) {
-        isButtonPressed = false;
+        case ButtonState::PRESSED:
+            if (!isPinLow) {
+                state = ButtonState::DEBOUNCE_RELEASE;
+                stateEnterTime = currentTime;
+            }
+            break;
+
+        case ButtonState::DEBOUNCE_RELEASE:
+            if (isPinLow) {
+                state = ButtonState::PRESSED;
+            } else if (currentTime - stateEnterTime >= DEBOUNCE_TIME_MS) {
+                state = ButtonState::RELEASED;
+            }
+            break;
     }
 }
