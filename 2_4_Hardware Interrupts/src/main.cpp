@@ -1,29 +1,36 @@
 #include <Arduino.h>
 
 constexpr uint8_t BUTTON_PIN = 4;
+constexpr uint32_t DEBOUNCE_DELAY_MS = 50;
 
-volatile uint32_t interruptCounter = 0;
+volatile bool buttonInterruptFlag = false;
 
-void IRAM_ATTR handleButtonInterrupt() {
-    interruptCounter++;
+void IRAM_ATTR handleButtonInterrupt(){
+  buttonInterruptFlag = true;
 }
 
 void setup() {
-    Serial.begin(115200);
-
-    pinMode(BUTTON_PIN, INPUT_PULLUP);
-
-    attachInterrupt(digitalPinToInterrupt(BUTTON_PIN), handleButtonInterrupt, FALLING);
+  Serial.begin(115200); 
+  
+  pinMode(BUTTON_PIN, INPUT_PULLUP);
+  attachInterrupt(digitalPinToInterrupt(BUTTON_PIN), handleButtonInterrupt, FALLING);
 }
 
 void loop() {
-    static uint32_t lastPrintedCount = 0;
+  static uint32_t pressCount = 0;
+  static uint32_t lastValidTime = 0;
 
-    uint32_t currentCount = interruptCounter;
+  if(buttonInterruptFlag){
+    buttonInterruptFlag = false;
+    
+    uint32_t currentTime = millis();
 
-    if (currentCount != lastPrintedCount) {
-        Serial.print("Interrupt count: ");
-        Serial.println(currentCount);
-        lastPrintedCount = currentCount;
+    if(currentTime - lastValidTime >= DEBOUNCE_DELAY_MS) {
+      lastValidTime = currentTime;
+      pressCount++;
+
+      Serial.print("Press count: ");
+      Serial.println(pressCount);
     }
+  }
 }
