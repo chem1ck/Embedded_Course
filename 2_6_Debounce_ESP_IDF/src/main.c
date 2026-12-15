@@ -4,13 +4,12 @@
 #include "freertos/task.h"
 #include "freertos/semphr.h"
 #include "driver/gpio.h"
-#include "esp_timer.h"
 #include "esp_log.h"
 
 #define BUTTON_PIN       GPIO_NUM_4
 #define DEBOUNCE_TIME_MS 50
 
-static const char *TAG = "TASK2_TIME";
+static const char *TAG = "TASK3_STATE";
 static SemaphoreHandle_t btn_sem = NULL;
 
 static void IRAM_ATTR button_isr_handler(void *arg) {
@@ -36,18 +35,22 @@ void app_main(void) {
     gpio_install_isr_service(0);
     gpio_isr_handler_add(BUTTON_PIN, button_isr_handler, NULL);
 
-    ESP_LOGI(TAG, "Started: time-based debounce (%d ms)", DEBOUNCE_TIME_MS);
+    ESP_LOGI(TAG, "Started: state-based debounce");
 
     uint32_t press_count = 0;
-    int64_t last_valid_ms = -DEBOUNCE_TIME_MS;
 
     while (1) {
         if (xSemaphoreTake(btn_sem, portMAX_DELAY) == pdTRUE) {
-            int64_t now_ms = esp_timer_get_time() / 1000;
-            if (now_ms - last_valid_ms >= DEBOUNCE_TIME_MS) {
-                last_valid_ms = now_ms;
+            // Ждём завершения дребезга контактов
+            vTaskDelay(pdMS_TO_TICKS(DEBOUNCE_TIME_MS));
+
+            // Сбрасываем повторный сигнал, если за эти 50 мс были отскоки
+            xSemaphoreTake(btn_sem, 0);
+
+            // Засчитываем событие только если кнопка всё ещё нажата (LOW)
+            if (gpio_get_level(BUTTON_PIN) == 0) {
                 press_count++;
-                ESP_LOGI(TAG, "Press count: %" PRIu32, press_count);
+                ESP_LOGI(TAG, "Valid press: %" PRIu32, press_count);
             }
         }
     }
